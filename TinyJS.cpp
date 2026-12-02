@@ -135,7 +135,7 @@
 /// Frees the given link IF it isn't owned by anything else
 /// </summary>
 /// <param name="x"></param>
-inline void CLEAN(CScriptVarLink* x)
+inline static void CLEAN(CScriptVarLink* x)
 {
 	auto link = x;
 	if (link && !link->owned) {
@@ -145,7 +145,7 @@ inline void CLEAN(CScriptVarLink* x)
 }
 //Create a LINK to point to VAR and free the old link.
 //BUT this is more clever - it tries to keep the old link if it's not owned to save allocations
-inline void CREATE_LINK(CScriptVarLink*& LINK, CScriptVar* VAR)
+inline static void CREATE_LINK(CScriptVarLink*& LINK, CScriptVar* VAR)
 {
 	if (!LINK || LINK->owned) {
 		LINK = new CScriptVarLink(VAR);
@@ -171,9 +171,14 @@ SCRIPTVAR_FLAGS operator~(SCRIPTVAR_FLAGS L)
 	return static_cast<SCRIPTVAR_FLAGS>(~static_cast<int>(L));
 }
 
-CScriptVarException::CScriptVarException(CScriptVar* v) : value(v) {}
+CScriptVarException::CScriptVarException(CScriptVar* v) : value(v) {
+	if (value) value->setRef();
+}
 CScriptVarException::~CScriptVarException() {
-	if (value) value->unref();
+	if (value) {
+		value->unref();
+		value = nullptr;
+	}
 }
 //#define web    // socket不使用のため削除
 //void headerCheckPrint(SOCKET mysocket, int* printed, wString* headerBuf, int flag);  // socket不使用のためコメントアウト
@@ -495,6 +500,7 @@ wString CScriptLex::getTokenStr(LEX_TYPES token)
 	case LEX_TYPES::LEX_INT: return "INT";
 	case LEX_TYPES::LEX_FLOAT: return "FLOAT";
 	case LEX_TYPES::LEX_STR: return "STRING";
+	case LEX_TYPES::LEX_INVALID_EXPONENT: return "Invalid numeric exponent";
 	case LEX_TYPES::LEX_EQUAL: return "==";
 	case LEX_TYPES::LEX_TYPEEQUAL: return "===";
 	case LEX_TYPES::LEX_NEQUAL: return "!=";
@@ -670,9 +676,12 @@ void CScriptLex::getNextToken()
 			tk = LEX_TYPES::LEX_FLOAT;
 			tkStr += static_cast<unsigned char>(currCh);
 			getNextCh();
-			if (currCh == LEX_TYPES::LEX_MINUS) {
+			if (currCh == LEX_TYPES::LEX_PLUS || currCh == LEX_TYPES::LEX_MINUS) {
 				tkStr += static_cast<unsigned char>(currCh);
 				getNextCh();
+			}
+			if (!isNumeric(static_cast<unsigned char>(currCh))) {
+				tk = LEX_TYPES::LEX_INVALID_EXPONENT;
 			}
 			while (isNumeric(static_cast<unsigned char>(currCh))) {
 				tkStr += static_cast<unsigned char>(currCh);
@@ -934,14 +943,14 @@ CScriptLex* CScriptLex::getSubLex(int lastPosition)
 wString CScriptLex::getPosition(int pos)
 {
 	if (pos < 0) pos = tokenLastEnd;
+
 	int line = 1;
 	int col = 1;
-	for (int i = 0; i < pos; i++) {
-		char ch = 0;
-		if (i < dataEnd) {
-			ch = data[i];
-		}
+	int end = (pos < dataEnd) ? pos : dataEnd;
+	for (int i = 0; i < end; i++) {
+		char ch = data[i];
 		col++;
+		// 改行なら line++, col をリセット
 		if (ch == '\n') {
 			line++;
 			col = 1;
@@ -2508,7 +2517,6 @@ CScriptVarLink* CTinyJS::ternary(bool& execute)
 		bool noexec = false;
 		lex->match(LEX_TYPES::LEX_QUESTION);
 		if (!execute) {
-			CLEAN(lhs);
 			CLEAN(base(noexec));
 			lex->match(LEX_TYPES::LEX_COL);
 			CLEAN(base(noexec));

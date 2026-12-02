@@ -102,15 +102,71 @@ void js_dump(CScriptVar* v, void* userdata) {
 	js->root->trace(">  ");
 }
 
+bool run_string_tests()
+{
+	wString formatted;
+	formatted.sprintf("%llu", 18446744073709551615ULL);
+	if (formatted != "18446744073709551615") {
+		printf("STRING TEST unsigned long long formatting FAIL: %s\n", formatted.c_str());
+		return false;
+	}
+	printf("STRING TEST unsigned long long formatting PASS\n");
+	return true;
+}
+
+void run_command_line_mode()
+{
+	printf("\nEntering command-line mode. Type 'exit' to quit.\n");
+	CTinyJS s;
+	registerFunctions(&s);
+	registerMathFunctions(&s);
+
+	char line[2048];
+	while (true) {
+		printf("js> ");
+		if (!fgets(line, sizeof(line), stdin)) {
+			printf("\n");
+			break;
+		}
+
+		std::string input(line);
+		while (!input.empty() && (input.back() == '\n' || input.back() == '\r')) {
+			input.pop_back();
+		}
+		if (input.empty()) {
+			continue;
+		}
+		if (input == "exit" || input == "quit") {
+			break;
+		}
+
+		try {
+			s.execute(input.c_str());
+		}
+		catch (CScriptException* e) {
+			printf("ERROR: %s\n", e->text.c_str());
+		}
+	}
+}
+
 int main(int argc, char** argv)
 {
 	printf("TinyJS test runner\n");
 	printf("USAGE:\n");
 	printf("   ./run_tests test.js       : run just one test\n");
 	printf("   ./run_tests               : run all tests\n");
+
+	int exitCode = 0;
 	if (argc == 2)
 	{
-		return !run_test(argv[1]);
+		exitCode = !run_test(argv[1]);
+		run_command_line_mode();
+		return exitCode;
+	}
+	if (!run_string_tests()) {
+		exitCode = 1;
+		run_command_line_mode();
+		return exitCode;
 	}
 
 	const char* test_patterns[] = {
@@ -149,5 +205,7 @@ int main(int argc, char** argv)
 		test_num++;
 	}
 	printf("Done. %d tests, %d pass, %d fail\n", count, passed,	count - passed);
-	return (count > 0 && count == passed) ? 0 : 1;
+	exitCode = (count > 0 && count == passed) ? 0 : 1;
+	run_command_line_mode();
+	return exitCode;
 }

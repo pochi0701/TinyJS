@@ -28,7 +28,7 @@ private:
 	//int tsprintf_string(wString& str);
 	int tsprintf_char(int ch);
 	int tsprintf_decimal(signed long val, int zerof, int width);
-	int tsprintf_decimalu(unsigned long val, int zerof, int width);
+	int tsprintf_decimalu(unsigned long long val, int zerof, int width);
 	int tsprintf_octadecimal(unsigned long val, int zerof, int width);
 	int tsprintf_hexadecimal(unsigned long val, int capital, int zerof, int width);
 	int vtsprintf(const char* fmt, va_list arg);
@@ -90,19 +90,20 @@ public:
 	char*			c_str(void) const;
 	wString&		set_length(const unsigned int num);
 
-	wString         ToUpper(void);
-	wString         ToLower(void);
-	wString         trim(void);
-	wString         rtrim(void);
-	wString         ltrim(void);
+	wString         ToUpper(void) const;
+	wString         ToLower(void) const;
+	wString         trim(void) const;
+	wString         rtrim(void) const;
+	wString         ltrim(void) const;
 	void          rtrim_chr (const unsigned char cut_char);
-	wString         ltrim_chr (const unsigned char cut_char);
+	wString         ltrim_chr (const unsigned char cut_char) const;
 	static void     rtrim_chr (char* sentence, const unsigned char cut_char = ' ');
+	static void     trim_chr(char* sentence, unsigned char* cut_char);
 	int             sprintf(const char* format, ...);
 	int             cat_sprintf(const char* format, ...);
 	int             last_delimiter(const char* delim) const;
 ///	wString         strsplit(const wString& str, const char* delimstr);
-	wString         strsplit(const char* delimstr);
+	wString         strsplit(const char* delimstr) const;
 	int             find(const wString& str, int index = 0) const;
 	int             find(const char* str, int index = 0) const;
 	int             find(char ch, int index = 0) const;
@@ -146,10 +147,11 @@ public:
 	static wString  file_stats(const wString& str, int mode = 0);
 	static int      file_exists(const char* str);
 	static int      file_exists(const wString& str);
-	int             file_exists(void);
+	int             file_exists(void) const;
 	static wString  extract_file_dir(const wString& str);
 	static wString  extract_file_name(const char* str, const char* delim = DELIMITER);
 	static wString  extract_file_name(const wString& str, const char* delim = DELIMITER);
+	wString         extract_file_ext(void) const;
 	static wString  extract_file_ext(const wString& str);
 	static wString  find_mime_type(const wString& file_name);
 	static bool     create_dir(const wString& str);
@@ -171,8 +173,8 @@ public:
 	int             load_from_file(const wString& FileName);
 	bool            load_from_csv(const wString& FileName);
 	void            load_from_csv(const char* str);
-	int             save_to_file(const char* FileName);
-	int             save_to_file(const wString& str);
+	int             save_to_file(const char* FileName) const;
+	int             save_to_file(const wString& str) const;
 	wString         nkfcnv(const wString& option);
 	//int             line_receive(SOCKET accept_socket);  // socket不使用のためコメントアウト
 	bool            cut_before_character(const char cut_char);
@@ -180,7 +182,7 @@ public:
 	bool            cut_after_last_character(const char cut_char);
 	bool            sentence_split(char cut_char, wString& split1, wString& split2);
 	bool            replace_character(wString key, wString rep);
-	wString         insert(int pos, const wString& fill);
+	wString         insert(int pos, const wString& fill) const;
 	//
 	char*			strtok_csv (char* str, int& ptr);
 	//HTTP接続用（socket不使用のためコメントアウト）

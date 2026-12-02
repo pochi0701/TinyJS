@@ -54,111 +54,6 @@ typedef int ssize_t;  // Windows用 ssize_t定義
 //#include <ipmib.h>       // socket不使用のためコメントアウト
 //#include <iphlpapi.h>    // socket不使用のためコメントアウト
 
-// HTTP通信関連anonymous namespaceはsocket不使用のためコメントアウト
-/*
-namespace {
-struct HttpUrlParts {
-	bool    use_tls = false;
-	wString host;
-	wString target;
-	int     port = HTTP_SERVER_PORT;
-};
-
-bool parse_http_url(const wString& url, HttpUrlParts& info)
-{
-	if (url.starts_with("https://")) {
-		info.use_tls = true;
-		info.port = 443;
-	}
-	else if (url.starts_with("http://")) {
-		info.use_tls = false;
-		info.port = HTTP_SERVER_PORT;
-	}
-	else {
-		return false;
-	}
-
-	int host_pos = url.Pos("://");
-	if (host_pos < 0) {
-		return false;
-	}
-	host_pos += 3;
-
-	int path_pos = url.Pos("/", host_pos);
-	wString authority;
-	if (path_pos >= 0) {
-		info.target = url.substr(path_pos, url.length() - path_pos);
-		authority = url.substr(host_pos, path_pos - host_pos);
-	}
-	else {
-		info.target = "/";
-		authority = url.substr(host_pos, url.length() - host_pos);
-	}
-
-	int port_pos = authority.Pos(":");
-	if (port_pos >= 0) {
-		info.port = atoi(authority.c_str() + port_pos + 1);
-		info.host = authority.substr(0, port_pos);
-	}
-	else {
-		info.host = authority;
-	}
-
-	return info.host.length() > 0;
-}
-
-SOCKET open_http_socket(const HttpUrlParts& info)
-{
-	auto socket = wString::sock_connect(info.host.c_str(), info.port);
-	if (SERROR(socket)) {
-		return INVALID_SOCKET;
-	}
-	if (info.use_tls && !transport_attach_tls_client(socket, info.host.c_str())) {
-		sClose(socket);
-		return INVALID_SOCKET;
-	}
-	return socket;
-}
-
-bool read_http_response(SOCKET socket, wString& response)
-{
-	char buffer[4096];
-	response.clear();
-	while (loop_flag) {
-		auto recv_len = transport_recv(socket, buffer, sizeof(buffer), 0);
-		if (recv_len > 0) {
-			response.set_binary(buffer, recv_len);
-		}
-		else if (recv_len == 0) {
-			return true;
-		}
-		else {
-			return response.length() > 0;
-		}
-	}
-	return response.length() > 0;
-}
-
-int get_http_status_code(const wString& response)
-{
-	auto pos = response.Pos(" ");
-	if (pos < 0) {
-		return -1;
-	}
-	return atoi(response.c_str() + pos + 1);
-}
-
-bool split_http_response(const wString& response, wString& body)
-{
-	auto pos = response.Pos(HTTP_DELIMITER);
-	if (pos == wString::npos) {
-		return false;
-	}
-	body = response.substr(pos + 4);
-	return true;
-}
-}
-*/
 
 #ifndef strrstr
 ///---------------------------------------------------------------------------
@@ -174,7 +69,7 @@ bool split_http_response(const wString& response, wString& body)
 /// <param name="string">検索対象となる文字列</param>
 /// <param name="pattern">文字列から検索する文字列</param>
 /// <returns></returns>
-char* strrstr (const char* string, const char* pattern)
+static char* strrstr (const char* string, const char* pattern)
 {
 	// 文字列終端に達するまで検索を繰り返す。
 	const char* last = NULL;
@@ -412,7 +307,7 @@ void wString::operator+=(const char ch)
 ///---------------------------------------------------------------------------
 /// <summary>
 /// wStringとwStringの比較
-/// 非バイナリ
+/// バイナリ対応
 /// </summary>
 /// <param name="str">比較する文字列</param>
 /// <returns>ture:同一、false:異なる場合</returns>
@@ -421,12 +316,12 @@ bool wString::operator==(const wString& str) const
 	if (len != str.len) {
 		return false;
 	}
-	return(strncmp (String, str.String, len) == 0);
+	return(memcmp (String, str.String, len) == 0);
 }
 ///---------------------------------------------------------------------------
 /// <summary>
 /// 文字列の比較
-/// 非バイナリ
+/// バイナリ対応
 /// </summary>
 /// <param name="str">比較する文字列</param>
 /// <returns>true:同一、false:不一致</returns>
@@ -436,12 +331,12 @@ bool wString::operator==(const char* str) const
 	if (len != mylen) {
 		return false;
 	}
-	return(strncmp (String, str, len) == 0);
+	return(memcmp (String, str, len) == 0);
 }
 ///---------------------------------------------------------------------------
 /// <summary>
 /// 文字列の比較
-/// 非バイナリ
+/// バイナリ対応
 /// </summary>
 /// <param name="str">比較する文字列</param>
 /// <returns>true:不一致、false:一致</returns>
@@ -450,7 +345,7 @@ bool wString::operator!=(const wString& str) const
 	if (len != str.len) {
 		return true;
 	}
-	return(strncmp (String, str.String, len) != 0);
+	return(memcmp (String, str.String, len) != 0);
 }
 //---------------------------------------------------------------------------
 bool wString::operator!=(const char* str) const
@@ -458,59 +353,83 @@ bool wString::operator!=(const char* str) const
 	if (len != strlen (str)) {
 		return true;
 	}
-	return(strncmp (String, str, len) != 0);
+	return(memcmp (String, str, len) != 0);
 }
 //---------------------------------------------------------------------------
 bool wString::operator>=(const wString& str) const
 {
-	unsigned int maxlen = (len > str.len) ? len : str.len;
-	return(strncmp (String, str.String, maxlen) >= 0);
+	auto minlen = (len > str.len) ? str.len : len;
+	int res = memcmp (String, str.String, minlen);
+	if (res > 0) return true;
+	if (res < 0) return false;
+	return len >= str.len;
 }
 //---------------------------------------------------------------------------
 bool wString::operator>=(const char* str) const
 {
 	auto mylen = static_cast<unsigned int>(strlen (str));
-	auto maxlen = (len > mylen) ? len : mylen;
-	return(strncmp (String, str, maxlen) >= 0);
+	auto minlen = (len > mylen) ? mylen : len;
+	int res = memcmp(String, str, minlen);
+	if (res > 0) return true;
+	if (res < 0) return false;
+	return len >= mylen;
 }
 //---------------------------------------------------------------------------
 bool wString::operator<=(const wString& str) const
 {
-	unsigned int maxlen = (len > str.len) ? len : str.len;
-	return(strncmp (String, str.String, maxlen) <= 0);
+	auto minlen = (len > str.len) ? str.len : len;
+	int res = memcmp(String, str.String, minlen);
+	if (res < 0) return true;
+	if (res > 0) return false;
+	return len <= str.len;
 }
 //---------------------------------------------------------------------------
 bool wString::operator<=(const char* str) const
 {
 	auto mylen = static_cast<unsigned int>(strlen (str));
-	auto maxlen = (len > mylen) ? len : mylen;
-	return(strncmp (String, str, maxlen) <= 0);
+	auto minlen = (len > mylen) ? mylen : len;
+	int res = memcmp(String, str, minlen);
+	if (res < 0) return true;
+	if (res > 0) return false;
+	return len <= mylen;
 }
 //---------------------------------------------------------------------------
 bool wString::operator>(const wString& str) const
 {
-	auto maxlen = (len > str.len) ? len : str.len;
-	return(strncmp (String, str.String, maxlen) > 0);
+	auto minlen = (len > str.len) ? str.len : len;
+	int res = memcmp(String, str.String, minlen);
+	if (res > 0) return true;
+	if (res < 0) return false;
+	return len > str.len;
 }
 //---------------------------------------------------------------------------
 bool wString::operator>(const char* str) const
 {
 	auto mylen = static_cast<unsigned int>(strlen (str));
-	auto maxlen = (len > mylen) ? len : mylen;
-	return(strncmp (String, str, maxlen) > 0);
+	auto minlen = (len > mylen) ? mylen : len;
+	int res = memcmp(String, str, minlen);
+	if (res > 0) return true;
+	if (res < 0) return false;
+	return len > mylen;
 }
 //---------------------------------------------------------------------------
 bool wString::operator<(const wString& str) const
 {
-	auto maxlen = (len > str.len) ? len : str.len;
-	return(strncmp (String, str.String, maxlen) < 0);
+	auto minlen = (len > str.len) ? str.len : len;
+	int res = memcmp(String, str.String, minlen);
+	if (res < 0) return true;
+	if (res > 0) return false;
+	return len < str.len;
 }
 //---------------------------------------------------------------------------
 bool wString::operator<(const char* str) const
 {
 	auto mylen = static_cast<unsigned int>(strlen (str));
-	auto maxlen = (len > mylen) ? len : mylen;
-	return(strncmp (String, str, maxlen) < 0);
+	auto minlen = (len > mylen) ? mylen : len;
+	int res = memcmp(String, str, minlen);
+	if (res < 0) return true;
+	if (res > 0) return false;
+	return len < mylen;
 }
 //---------------------------------------------------------------------------
 void wString::operator=(const wString& str)
@@ -1139,14 +1058,14 @@ bool wString::load_from_csv (const wString& FileName)
 //---------------------------------------------------------------------------
 // ファイル書き込み
 //---------------------------------------------------------------------------
-int wString::save_to_file (const char* str)
+int wString::save_to_file (const char* str) const
 {
 	return save_to_file (wString (str));
 }
 //---------------------------------------------------------------------------
 // ファイル書き込み
 //---------------------------------------------------------------------------
-int wString::save_to_file (const wString& FileName)
+int wString::save_to_file (const wString& FileName) const
 {
 	wString FileName2 = replace_env(FileName);
 #ifdef __linux__
@@ -1165,7 +1084,7 @@ int wString::save_to_file (const wString& FileName)
 //---------------------------------------------------------------------------
 // 大文字化
 //---------------------------------------------------------------------------
-wString wString::ToUpper (void)
+wString wString::ToUpper (void) const
 {
 	wString temp (*this);
 	for (auto i = 0U; i < length (); i++) {
@@ -1176,7 +1095,7 @@ wString wString::ToUpper (void)
 //---------------------------------------------------------------------------
 // 大文字化
 //---------------------------------------------------------------------------
-wString wString::ToLower (void)
+wString wString::ToLower (void) const
 {
 	wString temp (*this);
 	for (auto i = 0U; i < length (); i++) {
@@ -1187,7 +1106,7 @@ wString wString::ToLower (void)
 //---------------------------------------------------------------------------
 // トリム
 //---------------------------------------------------------------------------
-wString wString::trim (void)
+wString wString::trim (void) const
 {
 	wString temp (*this);
 	if (temp.len) {
@@ -1214,7 +1133,7 @@ wString wString::trim (void)
 //---------------------------------------------------------------------------
 // トリム
 //---------------------------------------------------------------------------
-wString wString::rtrim (void)
+wString wString::rtrim (void) const
 {
 	wString temp (*this);
 	if (temp.len) {
@@ -1249,6 +1168,48 @@ void wString::rtrim_chr (char* sentence, unsigned char cut_char)
 	}
 	return;
 }
+/// <summary>
+/// 複数文字列のtrim実装
+/// </summary>
+/// <param name="sentence"></param>
+/// <param name="cut_char"></param>
+void wString::trim_chr(char* sentence, unsigned char* cut_char)
+{
+	if (sentence == NULL || *sentence == '\0' || cut_char == NULL || *cut_char == '\0') return;
+
+	unsigned char* s = reinterpret_cast<unsigned char*>(sentence);
+	const int cut_len = static_cast<int>(strlen(reinterpret_cast<const char*>(cut_char)));
+	int slength = static_cast<int>(strlen(sentence));
+
+	// 先頭トリム
+	bool changed = true;
+	while (*s != '\0' && changed) {
+		changed = false;
+		for (int j = 0; j < cut_len; ++j) {
+			if (s[0] == cut_char[j]) {
+				memmove(s, s + 1, static_cast<size_t>(slength));
+				--slength;
+				changed = true;
+				break;
+			}
+		}
+	}
+
+	// 末尾トリム
+	changed = true;
+	while (slength > 0 && changed) {
+		changed = false;
+		unsigned char* p = s + slength - 1;
+		for (int j = 0; j < cut_len; ++j) {
+			if (*p == cut_char[j]) {
+				*p = '\0';
+				--slength;
+				changed = true;
+				break;
+			}
+		}
+	}
+}
 ///---------------------------------------------------------------------------
 /// <summary>
 /// 文字列の行末に、cut_charがあったとき、削除
@@ -1269,7 +1230,7 @@ void wString::rtrim_chr (unsigned char cut_char)
 /// </summary>
 /// <param name=""></param>
 /// <returns></returns>
-wString wString::ltrim_chr (unsigned char cut_char)
+wString wString::ltrim_chr (unsigned char cut_char) const
 {
 	wString temp (*this);
 	if (temp.len) {
@@ -1288,7 +1249,7 @@ wString wString::ltrim_chr (unsigned char cut_char)
 //---------------------------------------------------------------------------
 // トリム
 //---------------------------------------------------------------------------
-wString wString::ltrim (void)
+wString wString::ltrim (void) const
 {
 	wString temp (*this);
 	if (temp.len) {
@@ -1399,7 +1360,7 @@ int wString::file_exists (const wString& str)
 	return file_exists (str.String);
 }
 //---------------------------------------------------------------------------
-int wString::file_exists (void)
+int wString::file_exists (void) const
 {
 	return file_exists (String);
 }
@@ -1739,13 +1700,16 @@ wString wString::enum_folder_json (const wString& Path)
 	if (n >= 0) {
 		temp = "[";
 		for (int i = 0; i < n; i++) {
-			if (first) {
-				first = 0;
+			const char* name = namelist[i]->d_name;
+			if (strcmp(name, ".") != 0 && strcmp(name, "..") != 0) {
+				if (first) {
+					first = 0;
+				}
+				else {
+					temp += ",";
+				}
+				temp += "\"" + Path2 + DELIMITER + name + "\"";
 			}
-			else {
-				temp += ",";
-			}
-			temp += "\"" + Path2 + DELIMITER + namelist[i]->d_name + "\"";
 			free (namelist[i]);
 		}
 		temp += "]";
@@ -1934,11 +1898,13 @@ int wString::vtsprintf (const char* fmt, va_list arg)
 	int vlen = 0;
 	int vsize = 0;
 	int zeroflag, width;
+	bool long_long;
 
 
 	while (*fmt) {
 		if (*fmt == '%') {        /* % に関する処理 */
 			zeroflag = width = 0;
+			long_long = false;
 			fmt++;
 			if (*fmt == '0') {
 				fmt++;
@@ -1953,7 +1919,13 @@ int wString::vtsprintf (const char* fmt, va_list arg)
 
 			//lluもluもuも同じ
 			while (*fmt == 'l' || *fmt == 'z') {
-				fmt++;
+				if (*fmt == 'l' && fmt[1] == 'l') {
+					long_long = true;
+					fmt += 2;
+				}
+				else {
+					fmt++;
+				}
 			}
 
 			switch (*fmt) {
@@ -1961,7 +1933,12 @@ int wString::vtsprintf (const char* fmt, va_list arg)
 				vsize = tsprintf_decimal (va_arg (arg, signed long), zeroflag, width);
 				break;
 			case 'u':        /* 10進数 */
-				vsize = tsprintf_decimalu (va_arg (arg, unsigned long), zeroflag, width);
+				if (long_long) {
+					vsize = tsprintf_decimalu (va_arg (arg, unsigned long long), zeroflag, width);
+				}
+				else {
+					vsize = tsprintf_decimalu (va_arg (arg, unsigned long), zeroflag, width);
+				}
 				break;
 			case 'o':        /* 8進数 */
 				vsize = tsprintf_octadecimal (va_arg (arg, unsigned long), zeroflag, width);
@@ -2069,7 +2046,7 @@ int wString::tsprintf_decimal (signed long val, int zerof, int width)
 /// <param name="zerof">先頭がゼロサプレスなら1</param>
 /// <param name="width"></param>
 /// <returns></returns>
-int wString::tsprintf_decimalu (unsigned long val, int zerof, int width)
+int wString::tsprintf_decimalu (unsigned long long val, int zerof, int width)
 {
 	char tmp[22] = {};
 	char* ptmp = tmp + 20;
@@ -2084,7 +2061,7 @@ int wString::tsprintf_decimalu (unsigned long val, int zerof, int width)
 	else {
 		while (val) {
 			/* バッファアンダーフロー対策 */
-			if (vlen >= 19) {
+			if (vlen >= 20) {
 				break;
 			}
 
@@ -2328,7 +2305,7 @@ int wString::cat_sprintf (const char* format, ...)
 /// </summary>
 /// <param name="delimstr">分解したTStringList文字列</param>
 /// <returns>切断後の文字列。見つからない場合は長さ０の文字列</returns>
-wString wString::strsplit (const char* delimstr)
+wString wString::strsplit (const char* delimstr) const
 {
 	wString tmp;
 	char* ptr = c_str ();
@@ -2494,7 +2471,7 @@ wString wString::add_slashes (void)
 /// </summary>
 /// <param name="x">変換する文字</param>
 /// <returns>１０進の数値</returns>
-unsigned char htoc (unsigned char x)
+static unsigned char htoc (unsigned char x)
 {
 	if ('0' <= x && x <= '9') return (unsigned char)(x - '0');
 	if ('a' <= x && x <= 'f') return (unsigned char)(x - 'a' + 10);
@@ -3388,7 +3365,7 @@ wString& wString::replace (int index, unsigned int slen, const wString& repstr)
 	return *this;
 }
 
-#define ToBase64tbl "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+constexpr char ToBase64tbl[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 /// <summary>
 /// BASE64エンコード
 /// </summary>
@@ -3440,7 +3417,6 @@ wString wString::base64 (void)
 	//tmpout += '\0';
 	return tmpout;
 }
-// TODO range chack
 /// <summary>
 /// BASE64デコード
 /// </summary>
@@ -3466,14 +3442,14 @@ wString wString::unbase64 (void)
 	int ll = len;
 	while (ll > 0) {
 		int s1 = FromBase64tbl[*instr++];
-		int s2 = FromBase64tbl[*instr++];
+		int s2 = (ll > 1) ? FromBase64tbl[*instr++] : 0;
 		char ch = (char)((s1 << 2) | (s2 >> 4));
 		if (ch) {
-			int s3 = FromBase64tbl[*instr++];
+			int s3 = (ll > 2) ? FromBase64tbl[*instr++] : 0;
 			tmpout += ch;
 			ch = (char)(((s2 & 0x0f) << 4) | (s3 >> 2));
 			if (ch) {
-				int s4 = FromBase64tbl[*instr++];
+				int s4 = (ll > 3) ? FromBase64tbl[*instr++] : 0;
 				tmpout += ch;
 				ch = (char)(((s3 & 0x03) << 6) | s4);
 				if (ch) {
@@ -3511,52 +3487,6 @@ wString wString::escape (const wString& str)
 	}
 	return dst;
 }
-// line_receive はsocket不使用のためコメントアウト
-/*
-/// <summary>
-/// accept_socketから、１行(CRLFか、LF単独が現れるまで)受信
-/// CRLFは削除する。
-/// </summary>
-/// <param name="accept_socket"></param>
-/// <returns>受信したサイズ,エラーは-1を返す</returns>
-int wString::line_receive (SOCKET accept_socket)
-{
-	char 	byte_buf;
-	clear ();
-	// １行受信実行
-	while (1) {
-		int recv_len = transport_recv (accept_socket, &byte_buf, 1, 0);
-		if (recv_len == 0) {
-			if (len) {
-				return len;
-			}
-			else {
-				return -1;
-			}
-		}
-		else if (recv_len < 0) { // 受信失敗チェック
-#ifdef __linux__
-			debug_log_output ("header read error cnt = %d error=%s\n", recv_len, strerror (errno));
-#else
-			debug_log_output ("header read error cnt = %d socket=%d error=%d\n", recv_len, accept_socket, WSAGetLastError ());
-#endif
-			return (-1);
-		}
-		else {
-			// CR/LFチェック
-			if (byte_buf == '\r') {
-				continue;
-			}
-			else if (byte_buf == '\n') {
-				break;
-			}
-			// バッファにセット
-			*this += (char)byte_buf;
-		}
-	}
-	return len;
-}
-*/
 
 /// <summary>
 /// utf8文字列の長さ
@@ -3621,10 +3551,13 @@ bool wString::cut_after_character (const char cut_char)
 	len = ptr;
 	return true;
 }
-//************************************************************************
-// sentence文字列の、cut_charが最後に出てきた所から後ろをCUT
-// もし、cut_charがsentence文字列に入っていなかった場合、文字列全部削除。
-//************************************************************************
+
+/// <summary>
+///  sentence文字列の、cut_charが最後に出てきた所から後ろをCUT
+/// もし、cut_charがsentence文字列に入っていなかった場合、文字列全部削除。
+/// </summary>
+/// <param name="cut_char"></param>
+/// <returns></returns>
 bool wString::cut_after_last_character(const char cut_char)
 {
 	int ptr = rfind(cut_char);
@@ -3684,14 +3617,6 @@ bool wString::sentence_split(char cut_char, wString& split1, wString& split2)
 	return 0; // 正常終了。
 }
 
-
-
-
-
-
-
-
-
 //////////////////////////////////////////////////////////////////////////
 /// <summary>
 /// pos位置に指定文字を挿入(バイナリ単位）
@@ -3699,7 +3624,7 @@ bool wString::sentence_split(char cut_char, wString& split1, wString& split2)
 /// <param name="pos">挿入位置</param>
 /// <param name="fill">挿入文字</param>
 /// <returns>挿入された文字</returns>
-wString wString::insert (int pos, const wString& fill)
+wString wString::insert (int pos, const wString& fill) const
 {
 	wString str1;
 	wString str2;
@@ -3984,4 +3909,3 @@ wString wString::bios_uuid()
 #endif
 	return tmp;
 }
-
